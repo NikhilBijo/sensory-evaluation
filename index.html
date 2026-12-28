@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sensory Evaluation Studio</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3f2;--card:#fff;--fg:#14282b;--mut:#55696c;--line:#c9d8d6;--acc:#0b6e69;--on:#fff;--bad:#b3261e}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1b1d;--card:#17272a;--fg:#e6f0ee;--mut:#9ab0ae;--line:#2f464a;--acc:#5cc8bd;--on:#08201f;--bad:#ff8a80}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header{background:var(--acc);color:var(--on);padding:28px 16px}header div,main{max-width:860px;margin:auto}
+h1{margin:0;font:700 30px Georgia,serif}header p{margin:4px 0 0}
+main{padding:16px}nav{display:flex;gap:4px;border-bottom:2px solid var(--line);flex-wrap:wrap}
+nav button{background:none;color:var(--mut);border:0;border-bottom:4px solid transparent;border-radius:0}
+nav button[aria-current]{color:var(--fg);border-color:var(--acc)}
+.panel{background:var(--card);padding:20px;margin:16px 0;border:1px solid var(--line);border-radius:6px}
+.wrap{overflow-x:auto}table{width:100%;border-collapse:collapse;margin:8px 0 20px}
+td,th{padding:7px 6px;border-bottom:1px solid var(--line);text-align:center}td:first-child,th:first-child{text-align:left}
+th{font-size:13px;color:var(--mut)}h2{font:700 20px Georgia,serif;margin:0 0 8px}
+input{width:56px;padding:8px 4px;text-align:center;font:inherit;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px}
+button{font:600 15px "Segoe UI",system-ui,sans-serif;background:var(--acc);color:var(--on);border:1px solid var(--acc);border-radius:4px;padding:10px 18px;cursor:pointer}
+.bar{display:grid;grid-template-columns:90px 1fr 150px;gap:10px;align-items:center;margin:10px 0}
+.bar i{display:block;height:18px;background:var(--acc);border-radius:3px}
+pre{white-space:pre-wrap;font-size:13px}#msg{color:var(--bad);white-space:pre-line}
+</style></head><body><header><div><h1>Sensory Evaluation Studio</h1><p>Rank food samples from your judges’ ratings using fuzzy logic.</p></div></header>
+<main>
+
+<div class="panel" id="p1"><p><label>Number of judges <input type="number" id="judges" value="20" min="1"></label></p>
+<h2>How important is each attribute?</h2><p>Enter how many judges chose each level.</p><div class="wrap"><table id="imp"></table></div>
+</div>
+<div class="panel" id="p2"><h2>How did judges rate each sample?</h2><div class="wrap" id="grid"></div><button id="go">Show results</button><p id="msg" role="alert"></p></div>
+<div class="panel" id="p3" hidden><h2 id="winner"></h2><div id="bars"></div><details><summary>Full report</summary><pre id="res"></pre></details>
+<p><button id="dl">Download report</button></p></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const AT=["Colour and appearance","Odor","Taste","Touchfeel"];
+const IMP=Array(4).fill("0,0,0,0,0");
+const DEF=Array(4).fill(Array(4).fill("0,0,0,0,0"));
+const HEAD=["Not at all","Somewhat","Important","Highly","Extremely"],HEAD2=["Not Sat.","Fair","Medium","Good","Excellent"];
+const cells=(id,v,names)=>v.split(",").map((n,k)=>`<td><input type="number" min="0" step="1" id="${id}_${k}" value="${n}" aria-label="${id} ${names[k]}"></td>`).join("")+`<td><b id="${id}_t"></b></td>`;
+const head=(first,names)=>"<tr>"+first.concat(names,"Total").map(x=>`<th>${x}</th>`).join("")+"</tr>";
+$("imp").innerHTML=head(["Attribute"],HEAD)+IMP.map((v,i)=>`<tr><td>${AT[i]}</td>${cells("i"+i,v,HEAD)}</tr>`).join("");
+$("grid").innerHTML=DEF.map((r,s)=>`<table>${head(["Sample "+(s+1)],HEAD2)}${r.map((v,a)=>`<tr><td>${AT[a]}</td>${cells("s"+s+a,v,HEAD2)}</tr>`).join("")}</table>`).join("");
+const IDS=IMP.map((_,i)=>"i"+i).concat(...DEF.map((r,s)=>r.map((_,a)=>"s"+s+a)));
+const vals=id=>[0,1,2,3,4].map(k=>$(id+"_"+k).value.trim());
+function totals(){
+  IDS.forEach(id=>{const n=vals(id).reduce((t,x)=>t+Number(x),0),el=$(id+"_t");
+    el.textContent=n;el.style.color=n===Number($("judges").value)?"":"var(--bad)"});
+}
+document.addEventListener("input",()=>{totals();$("p3").hidden=true});totals();
+
+const R=[[0,0,25],[25,25,25],[50,25,25],[75,25,25],[100,25,0]];
+const F=[[1,.5,0,0,0,0,0,0,0,0],[.5,1,1,.5,0,0,0,0,0,0],[0,0,.5,1,1,.5,0,0,0,0],[0,0,0,0,.5,1,1,.5,0,0],[0,0,0,0,0,0,.5,1,1,.5],[0,0,0,0,0,0,0,0,.5,1]];
+const CAT=["Not satisfactory","Fair","Satisfactory","Good","Very Good","Excellent"];
+const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
+const triplet=(v,n)=>[0,1,2].map(k=>v.reduce((s,x,i)=>s+x*R[i][k],0)/n);
+
+function compute(judges,imp,scores){
+  const Q=imp.map(v=>triplet(v,judges)), A=Q.reduce((s,q)=>s+q[0],0);
+  const W=Q.map(q=>q.map(x=>x/A));
+  const S=scores.map(r=>r.map(v=>triplet(v,judges)));
+  const So=S.map(row=>row.reduce((t,a,i)=>{const w=W[i];return [t[0]+a[0]*w[0],t[1]+a[0]*w[1]+w[0]*a[1],t[2]+a[0]*w[2]+w[0]*a[2]]},[0,0,0]));
+  const Sm=So.map(([m,l,r])=>{
+    const P=[];for(let x=0;x<=100;x+=10)P.push(x<=m-l?0:x<=m?(x-(m-l))/l:x<=m+r?(m+r-x)/r:0);
+    const B=P.slice(0,10).map((v,i)=>Math.max(v,P[i+1]));
+    let below=0;for(let x=0;x<=100;x+=10)if(x<m)below++;
+    B[(below-1+10)%10]=1;
+    const BB=dot(B,B);
+    return F.map(f=>dot(f,B)/Math.max(dot(f,f),BB));
+  });
+  return {W,S,So,Sm,cat:Sm.map(v=>v.indexOf(Math.max(...v)))};
+}
+const rank=(names,vals)=>names.map((n,i)=>[n,vals[i]]).sort((a,b)=>b[1]-a[1]);
+const weightLabel=s=>s<.11?"Not at all important":s<.125?"Somewhat important":s<.14?"Important":s<.16?"Highly important":"Extremely important";
+const pctLabel=p=>p>=26?"Highly Important":p>=24?"Important":p>=22?"Moderately Important":"Less Important";
+const quality=x=>x>=70?"Excellent":x>=50?"Good":x>=30?"Satisfactory":"Poor";
+const fine=x=>x>=70?"Excellent":x>=60?"Very Good":x>=50?"Good":x>=30?"Satisfactory":x>=20?"Fair":"Not satisfactory";
+
+function report(c){
+  const names=c.So.map((_,i)=>"Sample "+(i+1)), L=[], h=t=>L.push("",t,"=".repeat(t.length));
+  const w=c.W.map(x=>x[0]), total=w.reduce((a,b)=>a+b,0);
+  const crisp=c.W.map(([a,b,d])=>(a+4*b+d)/6), top=crisp.indexOf(Math.max(...crisp));
+  h("JUDGES' IMPORTANCE OF ATTRIBUTES");
+  AT.forEach((a,i)=>L.push(`${a}: ${weightLabel(crisp[i])} (${crisp[i].toFixed(3)}), weight ${w[i].toFixed(4)}, ${(w[i]/total*100).toFixed(2)}% (${pctLabel(w[i]/total*100)})`));
+  L.push("Ranking: "+rank(AT,w).map(x=>x[0]).join(" > "));
+  h("OVERALL SENSORY SCORE (triplet)");
+  c.So.forEach((t,i)=>L.push(`${names[i]}: [${t.map(x=>x.toFixed(2)).join(", ")}]`));
+  h("SIMILARITY VALUES");
+  c.Sm.forEach((v,i)=>L.push(`${names[i]}: ${v.map((x,k)=>CAT[k]+" "+x.toFixed(3)).join("; ")}`));
+  const attr=i=>c.S[0].map((_,j)=>c.S[i][j][0]);
+  h("ATTRIBUTE-WISE QUALITY");
+  names.forEach((n,i)=>{const v=attr(i),sum=v.reduce((a,b)=>a+b,0),r=rank(AT,v);
+    L.push("",n);AT.forEach((a,j)=>L.push(`  ${a}: ${quality(v[j])} / ${fine(v[j])} (${v[j].toFixed(2)}, ${(v[j]/sum*100).toFixed(2)}%)`));
+    L.push(`  Strongest: ${r[0][0]}; Weakest: ${r[3][0]}`)});
+  h("FINAL RANKING");
+  const order=rank(names,c.So.map(t=>t[0]));
+  L.push(order.map(([n])=>`${n} (${CAT[c.cat[names.indexOf(n)]]})`).join(" > "));
+  const best=names.map((_,i)=>i).sort((a,b)=>c.cat[b]-c.cat[a]||(c.So[b][0]-c.So[a][0]))[0];
+  const r=rank(AT,attr(best));
+  h("CONCLUSION");
+  L.push(`${names[best]} is the most preferred sample, mainly due to its ${r[0][0]} and ${r[1][0]}.`,`${AT[top]} is the most important quality attribute to the judges.`);
+  return L.join("\n").trim();
+}
+function read(id,label,judges,warn){
+  const p=vals(id);
+  if(p.length!==5||!p.every(s=>/^\d+$/.test(s)))throw Error(label+" needs a whole number in all 5 boxes.");
+  const v=p.map(Number), n=v.reduce((a,b)=>a+b,0);
+  if(!n)throw Error(label+" is not filled in yet.");
+  if(n!==judges)warn.push(`${label} adds up to ${n}, not ${judges}.`);
+  return v;
+}
+function show(){$("p3").hidden=false;$("p3").scrollIntoView&&$("p3").scrollIntoView()}
+function run(){
+  try{
+    const j=Number($("judges").value),warn=[];
+    if(!Number.isInteger(j)||j<1)throw Error("Number of judges must be a whole number above 0.");
+    const imp=AT.map((a,i)=>read("i"+i,"Importance of "+a,j,warn));
+    if(imp.every(v=>v.slice(1).every(x=>!x)))throw Error("Importance cannot all be 'Not at all'.");
+    const sc=DEF.map((r,s)=>r.map((_,a)=>read("s"+s+a,`Sample ${s+1}, ${AT[a]}`,j,warn)));
+    const c=compute(j,imp,sc), order=rank(c.So.map((_,i)=>i),c.So.map(t=>t[0]));
+    $("winner").textContent=`Sample ${order[0][0]+1} scores highest`;
+    $("bars").innerHTML=order.map(([i,v])=>`<div class="bar"><span>Sample ${i+1}</span><span><i style="width:${Math.min(v,100)}%"></i></span><span>${v.toFixed(2)}, ${CAT[c.cat[i]]}</span></div>`).join("");
+    $("res").textContent=(warn.length?"WARNING\n"+warn.join("\n")+"\n\n":"")+report(c);
+    $("msg").textContent=warn.join("\n");show();
+  }catch(e){$("p3").hidden=true;$("msg").textContent=e.message;$("msg").scrollIntoView&&$("msg").scrollIntoView()}
+}
+$("go").onclick=run;
+document.addEventListener("focusin",e=>{if(e.target.type==="number")e.target.select()});
+$("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([$("res").textContent],{type:"text/plain"}));a.download="sensory_report.txt";a.click()};
+</script></body></html>
