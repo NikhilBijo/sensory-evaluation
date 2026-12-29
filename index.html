@@ -27,8 +27,8 @@ pre{white-space:pre-wrap;font-size:13px}#msg{color:var(--bad);white-space:pre-li
 <h2>Sensory Importance Factors</h2><p>Enter how many judges chose each level.</p><div class="wrap"><table id="imp"></table></div>
 </div>
 <div class="panel" id="p2"><h2>Quality Attribute Scores</h2><div class="wrap" id="grid"></div><button id="go">Show results</button><p id="msg" role="alert"></p></div>
-<div class="panel" id="p3" hidden><h2 id="winner"></h2><div id="bars"></div><details><summary>Full report</summary><pre id="res"></pre></details>
-<p><button id="dl">Download report</button></p></div>
+<div class="panel" id="p3" hidden><h2 id="winner"></h2><div id="bars"></div><pre id="res"></pre>
+<p><button id="back">← Retake evaluation</button> <button id="dl">Download report</button></p></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -65,15 +65,17 @@ function compute(judges,imp,scores){
   const W=Q.map(q=>q.map(x=>x/A));
   const S=scores.map(r=>r.map(v=>triplet(v,judges)));
   const So=S.map(row=>row.reduce((t,a,i)=>{const w=W[i];return [t[0]+a[0]*w[0],t[1]+a[0]*w[1]+w[0]*a[1],t[2]+a[0]*w[2]+w[0]*a[2]]},[0,0,0]));
+  const Bs=[];
   const Sm=So.map(([m,l,r])=>{
     const P=[];for(let x=0;x<=100;x+=10)P.push(x<=m-l?0:x<=m?(x-(m-l))/l:x<=m+r?(m+r-x)/r:0);
     const B=P.slice(0,10).map((v,i)=>Math.max(v,P[i+1]));
     let below=0;for(let x=0;x<=100;x+=10)if(x<m)below++;
     B[(below-1+10)%10]=1;
+    Bs.push(B);
     const BB=dot(B,B);
     return F.map(f=>dot(f,B)/Math.max(dot(f,f),BB));
   });
-  return {W,S,So,Sm,cat:Sm.map(v=>v.indexOf(Math.max(...v)))};
+  return {W,S,So,Sm,Bs,cat:Sm.map(v=>v.indexOf(Math.max(...v)))};
 }
 const rank=(names,vals)=>names.map((n,i)=>[n,vals[i]]).sort((a,b)=>b[1]-a[1]);
 const weightLabel=s=>s<.11?"Not at all important":s<.125?"Somewhat important":s<.14?"Important":s<.16?"Highly important":"Extremely important";
@@ -81,10 +83,12 @@ const pctLabel=p=>p>=26?"Highly Important":p>=24?"Important":p>=22?"Moderately I
 const quality=x=>x>=70?"Excellent":x>=50?"Good":x>=30?"Satisfactory":"Poor";
 const fine=x=>x>=70?"Excellent":x>=60?"Very Good":x>=50?"Good":x>=30?"Satisfactory":x>=20?"Fair":"Not satisfactory";
 
+const leaders=(names,vals)=>{const m=Math.max(...vals);return names.filter((_,i)=>m-vals[i]<.005)};
+const join=a=>a.length<2?a[0]:a.slice(0,-1).join(", ")+" and "+a[a.length-1];
 function report(c){
   const names=c.So.map((_,i)=>"Sample "+(i+1)), L=[], h=t=>L.push("",t,"=".repeat(t.length));
   const w=c.W.map(x=>x[0]), total=w.reduce((a,b)=>a+b,0);
-  const crisp=c.W.map(([a,b,d])=>(a+4*b+d)/6), top=crisp.indexOf(Math.max(...crisp));
+  const crisp=c.W.map(([a,b,d])=>(a+4*b+d)/6);
   h("JUDGES' IMPORTANCE OF ATTRIBUTES");
   AT.forEach((a,i)=>L.push(`${a}: ${weightLabel(crisp[i])} (${crisp[i].toFixed(3)}), weight ${w[i].toFixed(4)}, ${(w[i]/total*100).toFixed(2)}% (${pctLabel(w[i]/total*100)})`));
   L.push("Ranking: "+rank(AT,w).map(x=>x[0]).join(" > "));
@@ -92,18 +96,20 @@ function report(c){
   c.So.forEach((t,i)=>L.push(`${names[i]}: [${t.map(x=>x.toFixed(2)).join(", ")}]`));
   h("SIMILARITY VALUES");
   c.Sm.forEach((v,i)=>L.push(`${names[i]}: ${v.map((x,k)=>CAT[k]+" "+x.toFixed(3)).join("; ")}`));
-  const attr=i=>c.S[0].map((_,j)=>c.S[i][j][0]);
+  const attr=i=>AT.map((_,j)=>c.S[i][j][0]);
   h("ATTRIBUTE-WISE QUALITY");
-  names.forEach((n,i)=>{const v=attr(i),sum=v.reduce((a,b)=>a+b,0),r=rank(AT,v);
-    L.push("",n);AT.forEach((a,j)=>L.push(`  ${a}: ${quality(v[j])} / ${fine(v[j])} (${v[j].toFixed(2)}, ${(v[j]/sum*100).toFixed(2)}%)`));
-    L.push(`  Strongest: ${r[0][0]}; Weakest: ${r[3][0]}`)});
+  names.forEach((n,i)=>{const v=attr(i),sum=v.reduce((a,b)=>a+b,0);
+    L.push("",n);AT.forEach((a,j)=>L.push(`  ${a}: ${quality(v[j])} / ${fine(v[j])} (${v[j].toFixed(2)}, ${(v[j]/sum*100||0).toFixed(2)}%)`));
+    L.push("  Ranking: "+rank(AT,v).map(([a,x])=>`${a} (${x.toFixed(2)})`).join(", "));
+    L.push(`  Strongest: ${join(leaders(AT,v))}; Weakest: ${join(leaders(AT,v.map(x=>-x)))}`)});
+  const scores=c.So.map(t=>t[0]), order=rank(names.map((_,i)=>i),scores);
   h("FINAL RANKING");
-  const order=rank(names,c.So.map(t=>t[0]));
-  L.push(order.map(([n])=>`${n} (${CAT[c.cat[names.indexOf(n)]]})`).join(" > "));
-  const best=names.map((_,i)=>i).sort((a,b)=>c.cat[b]-c.cat[a]||(c.So[b][0]-c.So[a][0]))[0];
-  const r=rank(AT,attr(best));
+  order.forEach(([i,v])=>L.push(`${1+scores.filter(x=>x-v>=.005).length}. ${names[i]}: ${v.toFixed(2)} (${CAT[c.cat[i]]})`));
+  const best=leaders(names,scores), important=leaders(AT,w);
   h("CONCLUSION");
-  L.push(`${names[best]} is the most preferred sample, mainly due to its ${r[0][0]} and ${r[1][0]}.`,`${AT[top]} is the most important quality attribute to the judges.`);
+  if(best.length>1)L.push(`${join(best)} are tied for the highest score (${Math.max(...scores).toFixed(2)}). No single sample is preferred.`);
+  else{const r=rank(AT,attr(order[0][0]));L.push(`${best[0]} is the most preferred sample, mainly due to its ${r[0][0]} and ${r[1][0]}.`)}
+  L.push(`${join(important)} ${important.length>1?"are the most important quality attributes":"is the most important quality attribute"} to the judges.`);
   return L.join("\n").trim();
 }
 function read(id,label,judges,warn){
@@ -120,7 +126,7 @@ $("samples").onchange=()=>{
   IDS.forEach(id=>saved[id]=vals(id).join(","));
   count=n;buildGrid();totals();$("msg").textContent="";$("p3").hidden=true;
 };
-function show(){$("p3").hidden=false;$("p3").scrollIntoView&&$("p3").scrollIntoView()}
+function show(result){$("p1").hidden=$("p2").hidden=result;$("p3").hidden=!result;scrollTo(0,0)}
 function run(){
   try{
     const j=Number($("judges").value),warn=[];
@@ -129,13 +135,19 @@ function run(){
     if(imp.every(v=>v.slice(1).every(x=>!x)))throw Error("Importance cannot all be 'Not at all'.");
     const sc=sampleList().map(s=>AT.map((_,a)=>read("s"+s+a,`Sample ${s+1}, ${AT[a]}`,j,warn)));
     const c=compute(j,imp,sc), order=rank(c.So.map((_,i)=>i),c.So.map(t=>t[0]));
-    $("winner").textContent=`Sample ${order[0][0]+1} scores highest`;
+    const first=leaders(c.So.map((_,i)=>"Sample "+(i+1)),c.So.map(t=>t[0]));
+    $("winner").textContent=first.length>1?`${join(first)} are tied`:`${first[0]} scores highest`;
     $("bars").innerHTML=order.map(([i,v])=>`<div class="bar"><span>Sample ${i+1}</span><span><i style="width:${Math.min(v,100)}%"></i></span><span>${v.toFixed(2)}, ${CAT[c.cat[i]]}</span></div>`).join("");
     $("res").textContent=(warn.length?"WARNING\n"+warn.join("\n")+"\n\n":"")+report(c);
-    $("msg").textContent=warn.join("\n");show();
+    $("msg").textContent=warn.join("\n");show(true);
   }catch(e){$("p3").hidden=true;$("msg").textContent=e.message;$("msg").scrollIntoView&&$("msg").scrollIntoView()}
 }
 $("go").onclick=run;
+$("back").onclick=()=>{
+  IDS.forEach(id=>[0,1,2,3,4].forEach(k=>$(id+"_"+k).value="0"));
+  Object.keys(saved).forEach(k=>delete saved[k]);
+  totals();$("msg").textContent="";show(false);
+};
 document.addEventListener("focusin",e=>{if(e.target.type==="number")e.target.select()});
 $("dl").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([$("res").textContent],{type:"text/plain"}));a.download="sensory_report.txt";a.click()};
 </script></body></html>
