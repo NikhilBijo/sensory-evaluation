@@ -19,10 +19,11 @@ button{font:600 15px "Segoe UI",system-ui,sans-serif;background:var(--acc);color
 .bar{display:grid;grid-template-columns:90px 1fr 150px;gap:10px;align-items:center;margin:10px 0}
 .bar i{display:block;height:18px;background:var(--acc);border-radius:3px}
 pre{white-space:pre-wrap;font-size:13px}#msg{color:var(--bad);white-space:pre-line}
-</style></head><body><header><div><h1>Sensory Evaluation Studio</h1><p>Rank food samples from your judges’ ratings using fuzzy logic.</p></div></header>
+</style></head><body><header><div><h1>Sensory Evaluation Studio</h1></div></header>
 <main>
 
 <div class="panel" id="p1"><p><label>Number of judges <input type="number" id="judges" value="20" min="1"></label></p>
+<p><label>Number of food samples <input type="number" id="samples" value="4" min="2" max="30"></label></p>
 <h2>Sensory Importance Factors</h2><p>Enter how many judges chose each level.</p><div class="wrap"><table id="imp"></table></div>
 </div>
 <div class="panel" id="p2"><h2>Quality Attribute Scores</h2><div class="wrap" id="grid"></div><button id="go">Show results</button><p id="msg" role="alert"></p></div>
@@ -33,13 +34,19 @@ pre{white-space:pre-wrap;font-size:13px}#msg{color:var(--bad);white-space:pre-li
 const $=id=>document.getElementById(id);
 const AT=["Colour and appearance","Odor","Taste","Touchfeel"];
 const IMP=Array(4).fill("0,0,0,0,0");
-const DEF=Array(4).fill(Array(4).fill("0,0,0,0,0"));
+let count=4;
+const saved={};
 const HEAD=["Not at all","Somewhat","Important","Highly","Extremely"],HEAD2=["Not Sat.","Fair","Medium","Good","Excellent"];
 const cells=(id,v,names)=>v.split(",").map((n,k)=>`<td><input type="number" min="0" step="1" id="${id}_${k}" value="${n}" aria-label="${id} ${names[k]}"></td>`).join("")+`<td><b id="${id}_t"></b></td>`;
 const head=(first,names)=>"<tr>"+first.concat(names,"Total").map(x=>`<th>${x}</th>`).join("")+"</tr>";
 $("imp").innerHTML=head(["Attribute"],HEAD)+IMP.map((v,i)=>`<tr><td>${AT[i]}</td>${cells("i"+i,v,HEAD)}</tr>`).join("");
-$("grid").innerHTML=DEF.map((r,s)=>`<table>${head(["Sample "+(s+1)],HEAD2)}${r.map((v,a)=>`<tr><td>${AT[a]}</td>${cells("s"+s+a,v,HEAD2)}</tr>`).join("")}</table>`).join("");
-const IDS=IMP.map((_,i)=>"i"+i).concat(...DEF.map((r,s)=>r.map((_,a)=>"s"+s+a)));
+const sampleList=()=>Array.from({length:count},(_,s)=>s);
+let IDS=[];
+function buildGrid(){
+  $("grid").innerHTML=sampleList().map(s=>`<table>${head(["Sample "+(s+1)],HEAD2)}${AT.map((a,j)=>`<tr><td>${a}</td>${cells("s"+s+j,saved["s"+s+j]||"0,0,0,0,0",HEAD2)}</tr>`).join("")}</table>`).join("");
+  IDS=AT.map((_,i)=>"i"+i).concat(...sampleList().map(s=>AT.map((_,j)=>"s"+s+j)));
+}
+buildGrid();
 const vals=id=>[0,1,2,3,4].map(k=>$(id+"_"+k).value.trim());
 function totals(){
   IDS.forEach(id=>{const n=vals(id).reduce((t,x)=>t+Number(x),0),el=$(id+"_t");
@@ -107,6 +114,12 @@ function read(id,label,judges,warn){
   if(n!==judges)warn.push(`${label} adds up to ${n}, not ${judges}.`);
   return v;
 }
+$("samples").onchange=()=>{
+  const n=Number($("samples").value);
+  if(!Number.isInteger(n)||n<2||n>30){$("samples").value=count;$("msg").textContent="Number of food samples must be from 2 to 30.";return}
+  IDS.forEach(id=>saved[id]=vals(id).join(","));
+  count=n;buildGrid();totals();$("msg").textContent="";$("p3").hidden=true;
+};
 function show(){$("p3").hidden=false;$("p3").scrollIntoView&&$("p3").scrollIntoView()}
 function run(){
   try{
@@ -114,7 +127,7 @@ function run(){
     if(!Number.isInteger(j)||j<1)throw Error("Number of judges must be a whole number above 0.");
     const imp=AT.map((a,i)=>read("i"+i,"Importance of "+a,j,warn));
     if(imp.every(v=>v.slice(1).every(x=>!x)))throw Error("Importance cannot all be 'Not at all'.");
-    const sc=DEF.map((r,s)=>r.map((_,a)=>read("s"+s+a,`Sample ${s+1}, ${AT[a]}`,j,warn)));
+    const sc=sampleList().map(s=>AT.map((_,a)=>read("s"+s+a,`Sample ${s+1}, ${AT[a]}`,j,warn)));
     const c=compute(j,imp,sc), order=rank(c.So.map((_,i)=>i),c.So.map(t=>t[0]));
     $("winner").textContent=`Sample ${order[0][0]+1} scores highest`;
     $("bars").innerHTML=order.map(([i,v])=>`<div class="bar"><span>Sample ${i+1}</span><span><i style="width:${Math.min(v,100)}%"></i></span><span>${v.toFixed(2)}, ${CAT[c.cat[i]]}</span></div>`).join("");
